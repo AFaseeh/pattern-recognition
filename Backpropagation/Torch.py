@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader, TensorDataset
 class ClassificationNN(nn.Module):
     def __init__(self):
         super(ClassificationNN, self).__init__()
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         # Design a complex network because our task is complex
         self.model = nn.Sequential(
             nn.Linear(in_features=2, out_features=128),
@@ -29,11 +30,12 @@ class ClassificationNN(nn.Module):
             nn.Linear(in_features=128, out_features=1)
         )
         
-        # Weight initalization
+        # Weight initialization
         for m in self.modules():
             if isinstance(m, nn.Linear):
                 nn.init.kaiming_uniform_(m.weight, mode='fan_in', nonlinearity='relu')
 
+        self.to(self.device)
 
 
     def fit(self, x_data, y_data, epochs=250):
@@ -55,6 +57,7 @@ class ClassificationNN(nn.Module):
                 # Wrap your train_loader with tqdm
                 for inputs, labels in train_loader:
                     # Zero the parameter gradients
+                    inputs, labels = inputs.to(self.device), labels.to(self.device)
                     optimizer.zero_grad()
 
                     # Forward pass
@@ -78,8 +81,8 @@ class ClassificationNN(nn.Module):
     
     def predict(self, x):
         with torch.no_grad():
-            x = torch.tensor(x, dtype=torch.float32)
-            return np.round(np.array(torch.sigmoid(self.forward(x))))
+            x = torch.tensor(x, dtype=torch.float32).to(self.device)
+            return np.round(torch.sigmoid(self.forward(x)).cpu().numpy())
     
     
 
@@ -88,7 +91,9 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 
 def plot_classification(model, x_data, μ, σ):
-    x_data = x_data *σ + μ
+    if torch.is_tensor(x_data):
+        x_data = x_data.cpu().numpy()
+    x_data = x_data * σ + μ
 
     # Define a grid of points covering the input space
     x_min, x_max = x_data[:, 0].min() - 1, x_data[:, 0].max() + 1
@@ -97,10 +102,11 @@ def plot_classification(model, x_data, μ, σ):
                         np.arange(y_min, y_max, 1))
 
     # Make predictions on the grid points
+    device = next(model.parameters()).device
     grid_tensor = torch.tensor(np.c_[xx.ravel(), yy.ravel()], dtype=torch.float32)
-    grid_tensor_n = ((grid_tensor - μ)/σ).float()
+    grid_tensor_n = ((grid_tensor - μ)/σ).float().to(device)
     
-    Z = model(grid_tensor_n).detach().numpy()
+    Z = model(grid_tensor_n).detach().cpu().numpy()
     # if less than 0.5 then 0 else 1
     Z[Z>0.5] = 1
     Z[Z<0.5] = 0
@@ -112,5 +118,4 @@ def plot_classification(model, x_data, μ, σ):
     plt.figure(figsize=(9, 6), dpi=150)
     plt.contourf(yy, xx, Z, alpha=0.5,  cmap=ListedColormap(('slategrey', 'red')))
     plt.title('Classifier Contours')
-    plt.legend()
     plt.show()
